@@ -1,12 +1,15 @@
-# OIDC Login Demo with Keycloak
+# OpenIDLab
 
-An interactive teaching demo of **OpenID Connect (OIDC) login** using the **Authorization Code flow with PKCE**.
-A Keycloak container acts as the identity provider. A small Node.js app is the client (the "relying party"),
-and it can **pause before every request** so an audience can follow the flow one step at a time.
+> **Interactive Step-by-Step OIDC Login Lab with Keycloak**  
+> _Authorization Code + PKCE • Live Sequence Diagram • Attack Simulations • Zero npm Dependencies_
+
+OpenIDLab is an interactive teaching demo of **OpenID Connect (OIDC) login** using the **Authorization Code flow with PKCE**.
+A Keycloak container acts as the identity provider, and a zero-dependency Node.js app acts as the client (the "relying party")
+that can **pause before every request** so an audience can inspect each step live.
 
 > **This is a teaching demo, not production software.** It runs entirely on `localhost` with throwaway
 > credentials and is built to make every part of the flow *visible*, not to be deployed or reused as a
-> starting point. See [Demo scope](#demo-scope).
+> starting template. See [Demo scope](#demo-scope).
 
 ---
 
@@ -50,25 +53,27 @@ One login flow returns both tokens: the **ID token** tells the *app* who the use
 | Tool | Version | Check |
 |---|---|---|
 | Docker (with Compose) | any recent | `docker compose version` |
-| Node.js | **22+** (uses built-in `fetch` and JWK support) | `node --version` |
+| Node.js | **22+** (uses built-in `fetch`, `crypto`, and JWK support) | `node --version` |
 
-The app has no dependencies, so there's no `npm install`. Ports **8080** (Keycloak) and **3000** (app) must be free.
+The app has no third-party dependencies, so there is no `npm install`. Ports **8080** (Keycloak) and **3000** (demo app) must be free (`127.0.0.1`).
 
 ---
 
 ## Quick start
 
 ```bash
-docker compose up -d          # start Keycloak; it imports the "demo" realm on boot (~10s)
-node app/server.mjs           # start the demo app
+git clone https://github.com/gitApurv/OpenIDLab.git
+cd OpenIDLab
+docker compose up -d          # starts Keycloak and imports the "demo" realm (~10s after image pull)
+node app/server.mjs           # starts the demo app on http://localhost:3000
 ```
 
-Open **http://localhost:3000** and choose **▶ Sign in, step by step**.
+Open **http://localhost:3000** and choose **▶ Sign in, step by step** (or **Sign in normally** to run the same flow without pausing).
 
-- **Test user login:** `username` and the `credentials[].value` for user Alice in
-  [`keycloak/demo-realm.json`](keycloak/demo-realm.json)
-- **Keycloak admin console:** http://localhost:8080/admin, using `KC_BOOTSTRAP_ADMIN_*` from
-  [`docker-compose.yml`](docker-compose.yml)
+| Role | Credentials | Source |
+|---|---|---|
+| Test user (Alice) | `alice` / `alice123` | [`keycloak/demo-realm.json`](keycloak/demo-realm.json) |
+| Keycloak admin console ([localhost:8080/admin](http://localhost:8080/admin)) | `admin` / `admin` | [`docker-compose.yml`](docker-compose.yml) |
 
 Stop everything:
 
@@ -76,26 +81,26 @@ Stop everything:
 docker compose down           # then Ctrl+C the Node process
 ```
 
-Keycloak keeps no data between runs, so each `up` starts again from the realm file.
+Keycloak runs in dev mode with no persistent volume, so each `up` starts fresh from the realm file.
 
 ---
 
 ## What's in the box
 
-```
+```text
 .
 ├── docker-compose.yml        Keycloak 26.0.7 in dev mode; mounts ./keycloak for realm import
 ├── keycloak/
 │   └── demo-realm.json       Realm "demo": client "demo-app", role "employee", test user Alice
 └── app/
-    └── server.mjs            The client app: step engine, sequence diagram, attack demos
+    └── server.mjs            The client app: step engine, live SVG sequence diagram, attack demos
 ```
 
 **Realm `demo`**
 
 | Item | Setting |
 |---|---|
-| Client | `demo-app`, confidential (client secret), standard flow only |
+| Client | `demo-app`, confidential (`client-secret`), standard flow only |
 | PKCE | Required, `S256` |
 | Redirect URI | `http://localhost:3000/callback` |
 | Post-logout redirect | `http://localhost:3000/` |
@@ -107,13 +112,13 @@ Keycloak keeps no data between runs, so each `up` starts again from the realm fi
 | Route | Purpose |
 |---|---|
 | `GET /` | Home page: signed-out or signed-in view |
-| `GET /login?mode=step\|auto` | Start a login flow |
-| `GET /step`, `POST /step/run`, `POST /step/next` | Show, run and advance the current step |
-| `POST /step/attack?kind=replay\|tamper` | "What if" demos |
+| `GET /login?mode=step\|auto` | Start a login flow (`step` pauses at each step; `auto` runs straight through) |
+| `GET /step`, `POST /step/run`, `POST /step/next` | Render, execute, and advance the current step |
+| `POST /step/attack?kind=replay\|tamper` | Run "What if" attack simulations |
 | `GET /callback` | Redirect URI registered in Keycloak |
-| `GET /logout[?mode=step]`, `POST /logout/go` | RP-initiated logout |
+| `GET /logout[?mode=step]`, `POST /logout/go` | RP-initiated logout (preview step or immediate logout) |
 | `POST /forget` | Drop only the app session (SSO demo) |
-| `GET /reset` | Abandon the current flow |
+| `GET /reset` | Abandon the current flow and return home |
 
 ---
 
@@ -136,6 +141,7 @@ sequenceDiagram
     A->>K: POST /token (code, code_verifier, client secret)
     K-->>A: id_token, access_token, refresh_token
     A->>K: GET /certs (JWKS)
+    K-->>A: public keys (JWKS)
     Note over A: verify signature, iss, aud, exp, nonce
     A->>K: GET /userinfo (Bearer access_token)
     K-->>A: profile claims
@@ -145,16 +151,16 @@ sequenceDiagram
 | # | Step | Channel | Key point |
 |---|---|---|---|
 | 1 | Discovery | back | The app is configured with only the issuer URL |
-| 2 | state, nonce, PKCE | local | Only the SHA-256 *challenge* leaves the server; the *verifier* stays |
+| 2 | Generate state, nonce & PKCE | local | Only the SHA-256 *challenge* leaves the server; the *verifier* stays |
 | 3 | Authorization request | front | `scope=openid` makes it OIDC; the password is typed at Keycloak, never into the app |
-| 4 | Callback | front | Single-use, short-lived code; `state` must match (CSRF) |
+| 4 | Callback with authorization code | front | Single-use, short-lived code; `state` must match (CSRF protection) |
 | 5 | Token exchange | back | Client secret + PKCE verifier; the browser never sees the tokens |
-| 6 | Validate ID token | back | JWKS signature, then `iss`, `aud`, `exp`, `nonce` |
-| 7 | Call UserInfo | back | The access token is an API credential: note its `aud` and roles |
-| 8 | App session | front | The app uses its own cookie from here on; Keycloak keeps an SSO session |
+| 6 | Validate the ID token | back | JWKS RS256 signature, then `iss`, `aud`, `exp`, `nonce` |
+| 7 | Call an API with the access token | back | The access token is an API credential: note its `aud` and roles |
+| 8 | Create the app session | front | The app sets its own `HttpOnly` cookie; Keycloak keeps an SSO session |
 
-**Front channel** = through the browser, so visible in the address bar and history; never carries secrets.
-**Back channel** = direct server-to-Keycloak HTTPS; where secrets and tokens travel.
+- **Front channel:** passes through the browser, so everything is visible in the address bar and history; never carries secrets.
+- **Back channel:** direct server-to-Keycloak request (HTTPS in production; HTTP locally in this demo); where secrets and tokens travel.
 
 ---
 
@@ -162,60 +168,57 @@ sequenceDiagram
 
 ### Controls
 
-- **▶ Run** executes the current step; **Next →** moves on.
-- **→ / Space / Enter** press the blue button, so a presentation clicker works.
-- **Exit** (top right) abandons the flow; **↺ Restart** appears after any error.
-- Use a browser window **at least ~1000px wide** so the sequence diagram sits beside the content
-  (narrower windows stack it below).
+- The blue primary button runs the current step (e.g., **▶ Send discovery request**, **▶ Generate values**), then switches to **Next: \<Step\> →** to advance.
+- **→ / Space / Enter** triggers the primary blue button, so a presentation clicker works.
+- **Exit** (top right) abandons the flow; **↺ Restart the flow** appears after any error.
+- Use a browser window **wider than 980px** so the live sequence diagram sits beside the step details (narrower windows stack it below).
 
 ### Suggested 10-minute script
 
-1. **Home page:** "This app stores no passwords." Click **Sign in, step by step**.
-2. **Steps 1–2:** discovery, then the three one-time values. Stress that the verifier stays on the server.
-3. **Step 3:** walk through the parameter table, then redirect. Sign in as Alice on *Keycloak's* page.
-4. **Step 4:** the code is in the URL, which is why it must be single-use and useless on its own.
-5. **Step 5:** the back-channel exchange. Optionally run **⚡ Replay the same code** (see below).
-6. **Step 6:** the checks table. Run **⚡ Forge a claim** to show the signature break.
-7. **Steps 7–8:** compare the access token's `aud` with the ID token's, then sign in.
-8. **SSO:** click **Drop app session only**, sign in again, and no password is asked.
-9. **Logout:** **Log out, step by step** shows the request that ends Keycloak's session too.
+1. **Home page:** "This app stores no passwords." Click **▶ Sign in, step by step**.
+2. **Steps 1–2:** discovery, then the three one-time values. Stress that `code_verifier` stays on the server.
+3. **Step 3:** walk through the query parameter table, then redirect. Sign in as `alice` (`alice123`) on *Keycloak's* page.
+4. **Step 4:** point out that the authorization code is visible in the URL—which is why it must be single-use and useless without the client secret and PKCE verifier.
+5. **Step 5:** the back-channel exchange. Optionally trigger **⚡ Attack: replay the same code** (see below).
+6. **Step 6:** walk through the ID token validation checks table. Trigger **⚡ Attack: forge a claim in the ID token** to show signature verification failing.
+7. **Steps 7–8:** compare the access token's `aud` and roles with the ID token's identity claims, then create the app session.
+8. **SSO:** click **Drop app session only (SSO demo)**, sign in again, and show that Keycloak skips the password prompt.
+9. **Logout:** click **Log out, step by step** to inspect the `end_session_endpoint` request (with `id_token_hint`) that ends Keycloak's SSO session too.
 
 ### "What if" demos
 
 | Where | Button | What the audience sees |
 |---|---|---|
-| Step 5 | ⚡ Replay the same code | `400 invalid_grant`: codes are single-use. **Keycloak also revokes the tokens already issued** for that code, so step 7 then fails with `401`, while step 6 still passes (a local signature check can't see revocation). Restart for a clean run. |
-| Step 6 | ⚡ Forge a claim | Payload changed to "Mallory", original signature kept: verification fails. |
-| Signed in | Drop app session only | Next sign-in skips the password page: single sign-on. |
+| Step 5 | **⚡ Attack: replay the same code** | `400 invalid_grant`: codes are single-use. **Keycloak also revokes the tokens already issued** for that code (RFC 6749 §4.1.2), so Step 7 fails with `401`, while Step 6 still passes because a local signature check cannot see revocation. |
+| Step 6 | **⚡ Attack: forge a claim in the ID token** | Payload modified to "Mallory" while keeping the original signature: RS256 verification fails immediately. |
+| Signed in | **Drop app session only (SSO demo)** | Next sign-in skips the Keycloak password screen: single sign-on in action. |
 
 ### Timing gotchas
 
-Keycloak's defaults are tuned for real users, not for presenters who pause to talk, so this realm
-**raises them** in [`keycloak/demo-realm.json`](keycloak/demo-realm.json):
+Keycloak's defaults are tuned for production users, not presenters who pause to explain each step, so [`keycloak/demo-realm.json`](keycloak/demo-realm.json) stretches them:
 
 | Setting (realm) | Keycloak default | This demo | Affects |
 |---|---|---|---|
-| `accessCodeLifespan` | 60s | **600s (10 min)** | Time allowed between step 4 (callback) and step 5 (exchange) |
+| `accessCodeLifespan` | 60s | **600s (10 min)** | Time allowed between Step 4 (callback) and Step 5 (exchange) |
 | `accessTokenLifespan` | 300s | **1800s (30 min)** | Steps 6 (`exp` check) and 7 (UserInfo) |
 
-Worth mentioning to the audience: these values are stretched for the demo. Keycloak's short defaults
-exist on purpose, because a short-lived code is part of what makes the front channel safe.
+Worth pointing out to your audience: these lifetimes are deliberately stretched for speaking pauses. Keycloak's short defaults exist because a short-lived code limits exposure on the front channel.
 
 ---
 
 ## Customizing the demo
 
-The app and the realm are a matched pair: the app's settings are constants at the top of
-[`app/server.mjs`](app/server.mjs) that mirror [`keycloak/demo-realm.json`](keycloak/demo-realm.json).
+The app and the realm are a matched pair: the constants at the top of [`app/server.mjs`](app/server.mjs) mirror [`keycloak/demo-realm.json`](keycloak/demo-realm.json).
 
 | To change… | Edit | Then |
 |---|---|---|
-| Step titles and explanations | the `STEPS` list in `app/server.mjs` (one entry per step: text, request, run logic, result) | restart the app |
-| Attack demos | `ATTACKS` in `app/server.mjs` | restart the app |
-| Test users, roles, timeouts | `keycloak/demo-realm.json` | `docker compose down && docker compose up -d` |
-| Login page title | `displayName` in `keycloak/demo-realm.json` | `docker compose down && docker compose up -d` |
+| Step titles, explanations, or order | `STEPS` in [`app/server.mjs`](app/server.mjs) | restart `node app/server.mjs` |
+| Attack simulations | `ATTACKS` in [`app/server.mjs`](app/server.mjs) | restart `node app/server.mjs` |
+| Issuer, client ID/secret, or port | Constants at top of [`app/server.mjs`](app/server.mjs) | restart `node app/server.mjs` (and sync `demo-realm.json` if needed) |
+| Test users, roles, or token timeouts | [`keycloak/demo-realm.json`](keycloak/demo-realm.json) | `docker compose down && docker compose up -d` |
+| Login page title | `displayName` in [`keycloak/demo-realm.json`](keycloak/demo-realm.json) | `docker compose down && docker compose up -d` |
 
-The realm is only imported when Keycloak starts, so realm edits always need the `down`/`up` cycle.
+The realm JSON is only imported when Keycloak starts from a clean state, so realm edits always require `docker compose down && docker compose up -d`.
 
 ---
 
@@ -223,28 +226,27 @@ The realm is only imported when Keycloak starts, so realm edits always need the 
 
 | Symptom | Cause / fix |
 |---|---|
-| `fetch failed` on step 1 | Keycloak isn't ready yet; wait ~10s after `docker compose up -d` |
-| `EADDRINUSE` / port in use | Something else is on 3000 or 8080: `lsof -iTCP:3000 -sTCP:LISTEN` |
-| Step 5: `invalid_grant`, "Code not valid" | Code expired (10 min in this realm) or was already used. Restart |
-| Step 7: `401 invalid_token` | Access token expired (30 min in this realm), or revoked by the replay demo. Restart |
-| "Unexpected callback" | The app restarted mid-flow and lost its in-memory state. Start over |
-| Keycloak skips the password page | Expected: its SSO session is still alive. Use **Log out** to end it |
-| Keycloak asks to update the profile | The user is missing `email` / `firstName` / `lastName` in the realm file |
-| Realm changes not applied | The realm is only imported on startup: `docker compose down && docker compose up -d` |
+| `fetch failed` on Step 1 | Keycloak isn't ready yet; wait ~10s after `docker compose up -d` or check `docker compose logs -f keycloak` |
+| `EADDRINUSE` / port in use | Something else is using `3000` or `8080` — macOS/Linux: `lsof -iTCP:3000,8080 -sTCP:LISTEN`; Windows PowerShell: `Get-NetTCPConnection -LocalPort 3000,8080` |
+| Step 5: `invalid_grant`, "Code not valid" | Code expired (10 min in this realm) or was already used. Click **↺ Restart the flow** |
+| Step 7: `401 invalid_token` | Access token expired (30 min in this realm), or was revoked by the Step 5 replay attack. Restart |
+| "Unexpected callback" | The Node process restarted mid-flow and lost its in-memory session (`sessions` map). Start over |
+| Keycloak skips the password page | Expected: Keycloak's SSO session is still active. Use **Log out** (or **Log out, step by step**) to end it |
+| Keycloak asks to update the profile | A custom user is missing `email` / `firstName` / `lastName` in `demo-realm.json` |
+| Realm changes not applied | The realm is only imported on startup: run `docker compose down && docker compose up -d` |
 
 ---
 
 ## Demo scope
 
-This project exists to **show** the OIDC flow, so it makes choices that only make sense on a presenter's laptop:
+This project exists to **teach and demonstrate** the OIDC flow, so it makes deliberate trade-offs that only make sense for local presentations:
 
 | Choice | Why it helps the demo |
 |---|---|
-| Validation is hand-written, no OIDC library | Each check (signature, `iss`, `aud`, `exp`, `nonce`) is visible on screen |
-| Tokens, codes and the PKCE verifier are shown on screen | The audience can see exactly what travels where |
-| Credentials are committed, Keycloak runs `start-dev` over HTTP | One command starts everything, with no setup |
-| Sessions live in memory | Nothing to install; restarting the app resets everything |
-| Code and token lifetimes are stretched | The presenter can pause and talk at any step |
+| Validation is hand-written (no OIDC library) | Each check (`RS256` signature, `iss`, `aud`, `exp`, `nonce`) is visible on screen |
+| Tokens, codes, and the PKCE verifier are displayed | The audience can see exactly what travels on each channel |
+| Credentials are committed; Keycloak runs `start-dev` over HTTP | One command starts everything with zero setup |
+| Sessions live in memory (`Map`) | Nothing external to install; restarting the app resets state |
+| Code and token lifetimes are stretched | The presenter can pause and discuss any step without timeouts |
 
-**Not in scope:** deployment, hosting, real users or real credentials, and use as a template for an application.
-Everything runs on `localhost`, and all credentials are throwaway demo values.
+**Not in scope:** production deployment, TLS/HTTPS termination, real user data, and use as a production starter template. Everything binds to `127.0.0.1`, and all credentials are throwaway demo values.
