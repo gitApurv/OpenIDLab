@@ -1,0 +1,42 @@
+{
+  "realm": "demo",
+  "enabled": true,
+  "displayName": "Demo Corp SSO",
+  "accessCodeLifespan": 600,
+  "accessTokenLifespan": 1800,
+  "roles": {
+    "realm": [{ "name": "employee" }]
+  },
+  "clients": [
+    {
+      "clientId": "demo-app",
+      "name": "Demo Web App",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "demo-app-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:3000/callback"],
+      "webOrigins": ["http://localhost:3000"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3000/"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "email": "alice@example.com",
+      "emailVerified": true,
+      "firstName": "Alice",
+      "lastName": "Demo",
+      "credentials": [{ "type": "password", "value": "alice123", "temporary": false }],
+      "realmRoles": ["employee", "default-roles-demo"]
+    }
+  ]
+}

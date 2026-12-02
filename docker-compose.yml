@@ -1,0 +1,14 @@
+# Teaching demo: Keycloak in dev mode (HTTP, in-memory data) on localhost only.
+# The realm in ./keycloak is imported fresh on every start; credentials are throwaway.
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0.7
+    container_name: oidc-demo-keycloak
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
